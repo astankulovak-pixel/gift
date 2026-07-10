@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Пазл для тебя</title>
+    <style>
+        /* Общие стили и темный эстетичный фон */
+        * {
+            box-sizing: border-box;
+            touch-action: none; /* Отключаем стандартный скролл экрана при перетаскивании на смартфонах */
+        }
+        
+        body {
+            margin: 0;
+            padding: 0;
+            width: 100vw;
+            height: 100vh;
+            background: radial-gradient(circle at center, #1e1e2f 0%, #111119 100%);
+            font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            color: #ffffff;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: flex-start;
+            overflow: hidden; /* Запрещаем скролл, чтобы элементы не растягивали экран */
+            position: relative;
+        }
+
+        h1 {
+            font-size: 1.6rem;
+            font-weight: 400;
+            letter-spacing: 2px;
+            margin-top: 25px;
+            margin-bottom: 15px;
+            text-align: center;
+            color: #e0e0ff;
+            text-shadow: 0 0 10px rgba(224, 224, 255, 0.2);
+            z-index: 1;
+        }
+
+        /* Сетка 3х3, куда складывать пазл (фиксировано по центру) */
+        .puzzle-board {
+            display: grid;
+            grid-template-columns: repeat(3, 90px);
+            grid-template-rows: repeat(3, 90px);
+            background: rgba(255, 255, 255, 0.03);
+            border: 2px solid rgba(255, 255, 255, 0.1);
+            border-radius: 12px;
+            box-shadow: 0 15px 35px rgba(0,0,0,0.5);
+            position: absolute;
+            top: 45%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            z-index: 2;
+        }
+
+        /* Ячейки сетки */
+        .board-cell {
+            border: 1px dashed rgba(255, 255, 255, 0.15);
+            position: relative;
+            width: 90px;
+            height: 90px;
+        }
+
+        /* Сами кусочки пазла */
+        .puzzle-piece {
+            width: 90px;
+            height: 90px;
+            border-radius: 6px;
+            cursor: grab;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.4);
+            user-select: none;
+            position: absolute; /* Абсолютное позиционирование для хаотичного разброса */
+            z-index: 5;
+            transition: transform 0.1s ease, box-shadow 0.1s ease;
+        }
+
+        .puzzle-piece:active {
+            cursor: grabbing;
+            transform: scale(1.08);
+            box-shadow: 0 10px 25px rgba(0,0,0,0.6);
+            z-index: 100; /* Перетаскиваемый кусочек всегда выше остальных */
+        }
+
+        /* Состояние, когда кусочек зафиксирован в правильной ячейке */
+        .puzzle-piece.snapped {
+            cursor: default;
+            pointer-events: none;
+            box-shadow: none;
+            border-radius: 0;
+            z-index: 3;
+        }
+
+        /* Экран победы (вылетает в конце) */
+        .win-screen {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(11, 11, 19, 0.95);
+            z-index: 200;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 1s ease;
+        }
+
+        .win-screen.show {
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        .win-message {
+            font-size: 2.2rem;
+            color: #ffd700; /* Золотистый цвет текста под стиль звезд */
+            text-align: center;
+            font-weight: bold;
+            text-shadow: 0 0 20px rgba(255, 215, 0, 0.6), 0 0 30px rgba(255, 77, 109, 0.4);
+            transform: scale(0.5);
+            transition: transform 1s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            padding: 20px;
+            z-index: 210;
+        }
+
+        .win-screen.show .win-message {
+            transform: scale(1);
+        }
+
+        /* Красивые золотистые сияющие звездочки (рисуем через CSS clip-path) */
+        .gold-star {
+            position: absolute;
+            width: 15px;
+            height: 15px;
+            background: linear-gradient(135deg, #ffeaa7, #ffd700);
+            clip-path: polygon(50% 0%, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%);
+            z-index: 201;
+            filter: drop-shadow(0 0 8px rgba(255, 215, 0, 0.8));
+        }
+    </style>
+</head>
+<body>
+
+    <h1>Хехе ✨</h1>
+
+    <div class="puzzle-board" id="board">
+        </div>
+
+    <div class="win-screen" id="winScreen">
+        <div class="win-message">Я тебя сильна-сильна люблю ❤️</div>
+    </div>
+
+    <script>
+        // Твоя прямая ссылка на изображение с Postimages
+        const imageUrl = 'https://i.postimg.cc/BbK8VC9w/2aecf28d04008cd10d35665580eee64c.jpg'; 
+
+        const board = document.getElementById('board');
+        const winScreen = document.getElementById('winScreen');
+        
+        let solvedCount = 0;
+
+        // Создаем массив с координатами для 9 кусочков (сетка 3х3)
+        const piecesData = [];
+        for (let row = 0; row < 3; row++) {
+            for (let col = 0; col < 3; col++) {
+                piecesData.push({ id: row * 3 + col, row: row, col: col });
+            }
+        }
+
+        // 1. Генерируем сетку на доске
+        piecesData.forEach(data => {
+            const cell = document.createElement('div');
+            cell.classList.add('board-cell');
+            cell.dataset.id = data.id;
+            board.appendChild(cell);
+        });
+
+        // 2. Генерируем кусочки и разбрасываем их по всему экрану
+        piecesData.forEach(data => {
+            const piece = document.createElement('div');
+            piece.classList.add('puzzle-piece');
+            piece.dataset.id = data.id;
+            
+            // Нарезаем фоновую картинку
+            piece.style.backgroundImage = `url('${imageUrl}')`;
+            piece.style.backgroundSize = '270px 270px';
+            piece.style.backgroundPosition = `-${data.col * 90}px -${data.row * 90}px`;
+            
+            // Задаем случайные координаты в пределах видимости экрана
+            const padding = 20; 
+            const maxX = window.innerWidth - 110;
+            const maxY = window.innerHeight - 110;
+            const minY = 90; // Оставляем место сверху под заголовок
+
+            const randomX = Math.random() * (maxX - padding) + padding;
+            const randomY = Math.random() * (maxY - minY) + minY;
+
+            piece.style.left = `${randomX}px`;
+            piece.style.top = `${randomY}px`;
+            
+            document.body.appendChild(piece);
+            
+            // Добавляем обработчики тача и мышки
+            addDragHandlers(piece);
+        });
+
+        // 3. Реализация перетаскивания (Touch для смартфонов и Mouse для ПК)
+        function addDragHandlers(piece) {
+            let active = false;
+            let currentX = 0;
+            let currentY = 0;
+            let initialX;
+            let initialY;
+            
+            let startLeft = parseFloat(piece.style.left);
+            let startTop = parseFloat(piece.style.top);
+
+            function dragStart(e) {
+                if (piece.classList.contains('snapped')) return;
+
+                piece.style.zIndex = 100;
+
+                if (e.type === "touchstart") {
+                    initialX = e.touches[0].clientX - currentX;
+                    initialY = e.touches[0].clientY - currentY;
+                } else {
+                    initialX = e.clientX - currentX;
+                    initialY = e.clientY - currentY;
+                }
+                active = true;
+            }
+
+            function drag(e) {
+                if (!active) return;
+                e.preventDefault();
+
+                if (e.type === "touchmove") {
+                    currentX = e.touches[0].clientX - initialX;
+                    currentY = e.touches[0].clientY - initialY;
+                } else {
+                    currentX = e.clientX - initialX;
+                    currentY = e.clientY - initialY;
+                }
+
+                piece.style.transform = `translate3d(${currentX}px, ${currentY}px, 0)`;
+            }
+
+            function dragEnd(e) {
+                if (!active) return;
+                active = false;
+                piece.style.zIndex = '5';
+
+                const finalX = startLeft + currentX;
+                const finalY = startTop + currentY;
+
+                const targetCell = board.querySelector(`.board-cell[data-id="${piece.dataset.id}"]`);
+                const cellRect = targetCell.getBoundingClientRect();
+
+                const pieceCenterX = finalX + 45;
+                const pieceCenterY = finalY + 45;
+                const cellCenterX = cellRect.left + 45;
+                const cellCenterY = cellRect.top + 45;
+
+                const distance = Math.hypot(pieceCenterX - cellCenterX, pieceCenterY - cellCenterY);
+
+                if (distance < 40) {
+                    targetCell.appendChild(piece);
+                    piece.style.transform = 'none';
+                    piece.style.position = 'absolute';
+                    piece.style.top = '0';
+                    piece.style.left = '0';
+                    piece.classList.add('snapped');
+                    
+                    solvedCount++;
+                    checkWin();
+                } else {
+                    startLeft = finalX;
+                    startTop = finalY;
+                    piece.style.left = `${startLeft}px`;
+                    piece.style.top = `${startTop}px`;
+                    piece.style.transform = 'none';
+                    currentX = 0;
+                    currentY = 0;
+                }
+            }
+
+            piece.addEventListener('mousedown', dragStart);
+            window.addEventListener('mousemove', drag);
+            window.addEventListener('mouseup', dragEnd);
+
+            piece.addEventListener('touchstart', dragStart, { passive: false });
+            window.addEventListener('touchmove', drag, { passive: false });
+            window.addEventListener('touchend', dragEnd);
+        }
+
+        function checkWin() {
+            if (solvedCount === 9) {
+                setTimeout(() => {
+                    winScreen.classList.add('show');
+                    createStarShower();
+                }, 400);
+            }
+        }
+
+        // Новая функция: Создание сияющего салюта из золотых звездочек
+        function createStarShower() {
+            for (let i = 0; i < 120; i++) {
+                const star = document.createElement('div');
+                star.classList.add('gold-star');
+                
+                // Звездочки вылетают из центра экрана
+                star.style.left = '50%';
+                star.style.top = '50%';
+                
+                // Рандомный размер звездочек для объема
+                const size = Math.random() * 15 + 8;
+                star.style.width = `${size}px`;
+                star.style.height = `${size}px`;
+                
+                winScreen.appendChild(star);
+
+                // Задаем направление разлета звездочек по кругу (360 градусов)
+                const angle = Math.random() * Math.PI * 2;
+                const velocity = Math.random() * 350 + 100; // Расстояние разлета от центра
+                const destinationX = Math.cos(angle) * velocity;
+                const destinationY = Math.sin(angle) * velocity;
+
+                // Запускаем сияющую анимацию разлета и кружения
+                star.animate([
+                    { 
+                        transform: 'translate(-50%, -50%) scale(0) rotate(0deg)', 
+                        opacity: 1,
+                        filter: 'drop-shadow(0 0 4px #ffd700)'
+                    },
+                    { 
+                        transform: `translate(calc(-50% + ${destinationX}px), calc(-50% + ${destinationY}px)) scale(${Math.random() * 1.5 + 0.5}) rotate(${Math.random() * 720}deg)`, 
+                        opacity: 0,
+                        filter: 'drop-shadow(0 0 15px #ffd700)'
+                    }
+                ], {
+                    duration: 2000 + Math.random() * 1500, // Разное время жизни, чтобы они мерцали дольше
+                    easing: 'cubic-bezier(0.1, 0.8, 0.25, 1)',
+                    iterations: Infinity
+                });
+            }
+        }
+    </script>
+</body>
+</html>
